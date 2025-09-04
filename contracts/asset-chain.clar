@@ -16,7 +16,7 @@
 (define-constant ERR-ASSET-NOT-FOUND (err u301))
 (define-constant ERR-METADATA-LOCKED (err u302))
 (define-constant ERR-INVALID-STATUS (err u303))
-(define-constant ERR-INVALID-ASSET-TYPE (err u304))
+(define-constant ERR-INVALID-INPUT (err u304))
 
 (define-non-fungible-token public-asset uint)
 
@@ -39,11 +39,21 @@
 (define-private (is-valid-asset-type (asset-type (string-ascii 50)))
   (and (> (len asset-type) u0) (<= (len asset-type) u50)))
 
+(define-private (is-valid-uri (uri (string-ascii 256)))
+  (and (> (len uri) u0) (<= (len uri) u256)))
+
+(define-private (is-valid-description (description (string-utf8 512)))
+  (and (> (len description) u0) (<= (len description) u512)))
+
+(define-private (is-valid-principal (principal-to-check principal))
+  (not (is-eq principal-to-check 'SP000000000000000000002Q6VF78)))
+
 ;; --- Admin Functions ---
 
 (define-public (set-contract-uri (new-uri (string-ascii 256)))
   (begin
     (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
+    (asserts! (is-valid-uri new-uri) ERR-INVALID-INPUT)
     (var-set contract-uri new-uri)
     (ok true)))
 
@@ -64,6 +74,7 @@
   (begin
     (asserts! (is-eq tx-sender sender) ERR-NOT-AUTHORIZED)
     (asserts! (is-some (nft-get-owner? public-asset token-id)) ERR-ASSET-NOT-FOUND)
+    (asserts! (is-valid-principal recipient) ERR-INVALID-INPUT)
     (try! (nft-transfer? public-asset token-id sender recipient))
     (ok true)))
 
@@ -77,8 +88,10 @@
 (define-public (mint-asset (recipient principal) (asset-type (string-ascii 50)) (description (string-utf8 512)) (initial-status (string-ascii 20)))
   (begin
     (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
-    (asserts! (is-valid-asset-type asset-type) ERR-INVALID-ASSET-TYPE)
+    (asserts! (is-valid-asset-type asset-type) ERR-INVALID-INPUT)
+    (asserts! (is-valid-description description) ERR-INVALID-INPUT)
     (asserts! (is-valid-status initial-status) ERR-INVALID-STATUS)
+    (asserts! (is-valid-principal recipient) ERR-INVALID-INPUT)
     (let ((token-id (+ u1 (var-get last-token-id)))
           (current-block-height block-height))
       (try! (nft-mint? public-asset token-id recipient))
@@ -99,7 +112,7 @@
 (define-public (update-asset-metadata (token-id uint) (new-description (string-utf8 512)) (new-status (string-ascii 20)))
   (let ((owner (unwrap! (nft-get-owner? public-asset token-id) ERR-ASSET-NOT-FOUND)))
     (asserts! (is-eq tx-sender owner) ERR-NOT-AUTHORIZED)
-    (asserts! (is-valid-description new-description) ERR-INVALID-ASSET-TYPE)
+    (asserts! (is-valid-description new-description) ERR-INVALID-INPUT)
     (asserts! (is-valid-status new-status) ERR-INVALID-STATUS)
     (let ((metadata (unwrap! (map-get? asset-metadata token-id) ERR-ASSET-NOT-FOUND)))
       (asserts! (not (get metadata-locked metadata)) ERR-METADATA-LOCKED)
