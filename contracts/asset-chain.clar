@@ -99,6 +99,7 @@
 (define-public (update-asset-metadata (token-id uint) (new-description (string-utf8 512)) (new-status (string-ascii 20)))
   (let ((owner (unwrap! (nft-get-owner? public-asset token-id) ERR-ASSET-NOT-FOUND)))
     (asserts! (is-eq tx-sender owner) ERR-NOT-AUTHORIZED)
+    (asserts! (is-valid-description new-description) ERR-INVALID-ASSET-TYPE)
     (asserts! (is-valid-status new-status) ERR-INVALID-STATUS)
     (let ((metadata (unwrap! (map-get? asset-metadata token-id) ERR-ASSET-NOT-FOUND)))
       (asserts! (not (get metadata-locked metadata)) ERR-METADATA-LOCKED)
