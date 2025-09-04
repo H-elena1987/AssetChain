@@ -80,7 +80,7 @@
     (asserts! (is-valid-asset-type asset-type) ERR-INVALID-ASSET-TYPE)
     (asserts! (is-valid-status initial-status) ERR-INVALID-STATUS)
     (let ((token-id (+ u1 (var-get last-token-id)))
-          (current-block-height (unwrap-panic (get-block-info? block-height (- block-height u1)))))
+          (current-block-height block-height))
       (try! (nft-mint? public-asset token-id recipient))
       (map-set asset-metadata token-id {
         asset-type: asset-type,
