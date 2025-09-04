@@ -15,6 +15,8 @@
 (define-constant ERR-NOT-AUTHORIZED (err u300))
 (define-constant ERR-ASSET-NOT-FOUND (err u301))
 (define-constant ERR-METADATA-LOCKED (err u302))
+(define-constant ERR-INVALID-STATUS (err u303))
+(define-constant ERR-INVALID-ASSET-TYPE (err u304))
 
 (define-non-fungible-token public-asset uint)
 
@@ -28,6 +30,14 @@
 
 (define-data-var last-token-id uint u0)
 (define-data-var contract-uri (string-ascii 256) "https://example.com/asset-chain.json")
+
+;; --- Validation Functions ---
+
+(define-private (is-valid-status (status (string-ascii 20)))
+  (or (is-eq status "active") (is-eq status "decommissioned")))
+
+(define-private (is-valid-asset-type (asset-type (string-ascii 50)))
+  (and (> (len asset-type) u0) (<= (len asset-type) u50)))
 
 ;; --- Admin Functions ---
 
@@ -43,7 +53,9 @@
   (ok (var-get last-token-id)))
 
 (define-read-only (get-token-uri (token-id uint))
-  (ok (some "https://example.com/asset/{id}.json")))
+  (if (is-some (nft-get-owner? public-asset token-id))
+    (ok (some (var-get contract-uri)))
+    (ok none)))
 
 (define-read-only (get-owner (token-id uint))
   (ok (nft-get-owner? public-asset token-id)))
@@ -52,12 +64,8 @@
   (begin
     (asserts! (is-eq tx-sender sender) ERR-NOT-AUTHORIZED)
     (asserts! (is-some (nft-get-owner? public-asset token-id)) ERR-ASSET-NOT-FOUND)
-    (trnsfr token-id sender recipient)))
-
-(define-private (trnsfr (token-id uint) (sender principal) (recipient principal))
-  (match (nft-transfer? public-asset token-id sender recipient)
-    response (ok response)
-    error (err error)))
+    (try! (nft-transfer? public-asset token-id sender recipient))
+    (ok true)))
 
 ;; --- Asset Management Functions ---
 
@@ -69,13 +77,15 @@
 (define-public (mint-asset (recipient principal) (asset-type (string-ascii 50)) (description (string-utf8 512)) (initial-status (string-ascii 20)))
   (begin
     (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
+    (asserts! (is-valid-asset-type asset-type) ERR-INVALID-ASSET-TYPE)
+    (asserts! (is-valid-status initial-status) ERR-INVALID-STATUS)
     (let ((token-id (+ u1 (var-get last-token-id)))
-          (current-burn-height (get-block-info 'burn-block-height u0)))
+          (current-block-height (unwrap-panic (get-block-info? block-height (- block-height u1)))))
       (try! (nft-mint? public-asset token-id recipient))
       (map-set asset-metadata token-id {
         asset-type: asset-type,
         description: description,
-        registration-date: current-burn-height,
+        registration-date: current-block-height,
         status: initial-status,
         metadata-locked: false
       })
@@ -89,6 +99,7 @@
 (define-public (update-asset-metadata (token-id uint) (new-description (string-utf8 512)) (new-status (string-ascii 20)))
   (let ((owner (unwrap! (nft-get-owner? public-asset token-id) ERR-ASSET-NOT-FOUND)))
     (asserts! (is-eq tx-sender owner) ERR-NOT-AUTHORIZED)
+    (asserts! (is-valid-status new-status) ERR-INVALID-STATUS)
     (let ((metadata (unwrap! (map-get? asset-metadata token-id) ERR-ASSET-NOT-FOUND)))
       (asserts! (not (get metadata-locked metadata)) ERR-METADATA-LOCKED)
       (map-set asset-metadata token-id
@@ -113,3 +124,16 @@
 ;; @param token-id: The ID of the asset's NFT
 (define-read-only (get-asset-metadata (token-id uint))
   (map-get? asset-metadata token-id))
+
+;; @desc Gets the current contract URI
+(define-read-only (get-contract-uri)
+  (var-get contract-uri))
+
+;; @desc Checks if an asset exists
+;; @param token-id: The ID of the asset's NFT
+(define-read-only (asset-exists (token-id uint))
+  (is-some (nft-get-owner? public-asset token-id)))
+
+;; @desc Gets asset count
+(define-read-only (get-asset-count)
+  (var-get last-token-id))
